@@ -1,0 +1,1 @@
+"""SK Optimizer application package."""
