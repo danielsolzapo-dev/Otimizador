@@ -115,13 +115,13 @@ class OptimizerApp:
         self.snapshot = None
         self.tweaks = {}
         self.busy = False
-        self.active_page = "Inicio"
+        self.active_page = "Início"
         self.cleanup_rows = []
         self.plan_by_label = {}
         self.latest_update = None
         self._style()
         self._layout()
-        self.navigate("Inicio")
+        self.navigate("Início")
         self.root.after(100, self.refresh_dashboard)
         self.root.after(8000, self._refresh_timer)
 

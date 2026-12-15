@@ -1,4 +1,4 @@
 """Versão publicada do aplicativo."""
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 REPOSITORY = "danielsolzapo-dev/Otimizador"
