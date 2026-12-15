@@ -14,6 +14,17 @@ Otimizador nativo para Windows, independente do SK Rejoin. Esta primeira versão
 python main.py
 ```
 
+## Baixar ou gerar o executável
+
+O release do GitHub inclui `SKOptimizer.exe`, um aplicativo portátil para Windows que não exige Python instalado. Para gerar novamente o executável em Windows, instale Python 3.11+ e execute:
+
+```powershell
+python -m pip install -r requirements-build.txt
+.\build_windows.ps1
+```
+
+O arquivo será criado em `dist\SKOptimizer.exe`.
+
 ## Escopo da versão inicial
 
 - **Painel:** uso de CPU, memória, armazenamento, plano de energia e atividade recente.
