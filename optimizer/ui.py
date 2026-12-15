@@ -7,7 +7,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
-from . import core
+from . import core, updater
+from .version import VERSION
 
 BG = "#0b1020"
 SIDE = "#0e1528"
@@ -117,6 +118,7 @@ class OptimizerApp:
         self.active_page = "Inicio"
         self.cleanup_rows = []
         self.plan_by_label = {}
+        self.latest_update = None
         self._style()
         self._layout()
         self.navigate("Inicio")
@@ -172,6 +174,7 @@ class OptimizerApp:
                  font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", padx=8, pady=(0, 8))
         self.nav_buttons = {}
         for name, icon in (("Início", "⌂"), ("Diagnóstico", "◉"), ("Otimização", "✦"),
+                           ("Atualizações", "↻"),
                            ("Inicialização", "↗"), ("Limpeza", "⌁"), ("Restauração", "⟲")):
             button = RoundedButton(self.sidebar, f"  {icon}    {name}",
                                    lambda page=name: self.navigate(page), nav=True)
@@ -213,7 +216,7 @@ class OptimizerApp:
         self.status_text = tk.Label(self.status_bar, text="Pronto", bg=BG, fg=MUTED,
                                     font=("Segoe UI", 8), anchor="w")
         self.status_text.pack(side="left")
-        tk.Label(self.status_bar, text="v0.1.0 · Prévia para VM", bg=BG, fg="#7284a3",
+        tk.Label(self.status_bar, text=f"v{VERSION} · Prévia para VM", bg=BG, fg="#7284a3",
                  font=("Segoe UI", 8)).pack(side="right")
 
     def _button(self, parent, text, command, primary=False, compact=False):
@@ -258,9 +261,9 @@ class OptimizerApp:
 
     def _task_succeeded(self, result, callback):
         self.busy = False
+        self._set_status("Concluído", GREEN)
         if callback:
             callback(result)
-        self._set_status("Atualizado", GREEN)
 
     def _task_failed(self, error, callback):
         self.busy = False
@@ -312,6 +315,7 @@ class OptimizerApp:
             "Início": ("Visão geral", "Resumo do seu computador e das alterações feitas pelo SK Optimizer.", self._home_page),
             "Diagnóstico": ("Diagnóstico", "Verificações locais. Esta página só consulta o estado do Windows.", self._diagnostic_page),
             "Otimização": ("Otimização", "Ajustes opcionais para este usuário, com estado anterior salvo para restauração.", self._optimization_page),
+            "Atualizações": ("Atualizações", "Confira a versão publicada e atualize este executável sem acumular downloads.", self._update_page),
             "Inicialização": ("Inicialização", "Veja os aplicativos configurados para abrir junto com o Windows.", self._startup_page),
             "Limpeza": ("Limpeza", "Revise os arquivos temporários antigos antes de excluir qualquer item.", self._cleanup_page),
             "Restauração": ("Restauração", "Reaplique os estados salvos antes das mudanças feitas pelo aplicativo.", self._restore_page),
@@ -322,6 +326,70 @@ class OptimizerApp:
         builder(self.page_area)
         if not keep_status:
             self._set_status("Pronto")
+
+    def _update_page(self, parent):
+        card = self._card(parent, padx=22, pady=20)
+        card.grid(row=0, column=0, sticky="new")
+        self._section_title(card, "Atualização do SK Optimizer",
+                            "O app consulta o release oficial e verifica o SHA-256 do executável antes de instalar.")
+        tk.Label(card, text=f"Versão instalada: {VERSION}", bg=SURFACE, fg=TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(18, 4))
+        packaged = updater.is_packaged()
+        tk.Label(card, text=("Atualização integrada disponível para este .exe."
+                             if packaged else "Executado pelo código-fonte; instalação automática funciona no .exe publicado."),
+                 bg=SURFACE, fg=MUTED, font=("Segoe UI", 8), justify="left").pack(anchor="w")
+        self.update_result = tk.Label(card, text="Verifique se há uma versão mais recente.",
+                                      bg=SURFACE, fg=BLUE, font=("Segoe UI", 9),
+                                      justify="left", wraplength=650)
+        self.update_result.pack(anchor="w", pady=(13, 14))
+        actions = tk.Frame(card, bg=SURFACE)
+        actions.pack(anchor="w")
+        self._button(actions, "Verificar atualizações", self._check_updates,
+                     primary=True).pack(side="left")
+        if packaged:
+            self._button(actions, "Atualizar e reiniciar", self._install_update).pack(side="left", padx=(8, 0))
+        if self.latest_update:
+            self._show_update_result(self.latest_update)
+
+    def _check_updates(self):
+        self._run_task(updater.check_latest, self._show_update_result,
+                       self._update_failed, "Consultando o release no GitHub…")
+
+    def _show_update_result(self, result):
+        self.latest_update = result
+        if not hasattr(self, "update_result") or not self.update_result.winfo_exists():
+            return
+        if result["available"]:
+            text = f"Nova versão disponível: {result['latest_version']} · {core.format_bytes(result['size'])}. Clique em Atualizar e reiniciar para substituir este executável."
+            color = GREEN
+        else:
+            text = f"Você já está na versão mais recente ({VERSION})."
+            color = GREEN
+        self.update_result.config(text=text, fg=color)
+
+    def _update_failed(self, detail):
+        if hasattr(self, "update_result") and self.update_result.winfo_exists():
+            self.update_result.config(text=detail, fg=RED)
+        self._set_status(detail, RED)
+
+    def _install_update(self):
+        update = self.latest_update
+        if not update or not update.get("available"):
+            self._set_status("Verifique primeiro se há uma atualização disponível.", YELLOW)
+            return
+        if not messagebox.askyesno(
+            "Atualizar o aplicativo",
+            f"Baixar a versão {update['latest_version']}, validar o arquivo e substituir este .exe? O app será fechado e reaberto ao concluir.",
+            parent=self.root,
+        ):
+            return
+
+        def scheduled(message):
+            self._set_status(message, GREEN)
+            self.root.after(600, self.root.destroy)
+
+        self._run_task(lambda: updater.download_and_schedule(update), scheduled,
+                       self._update_failed, "Baixando e verificando o executável…")
 
     def _home_page(self, parent):
         if not self.snapshot:
@@ -540,11 +608,12 @@ class OptimizerApp:
         top.grid_columnconfigure(0, weight=1)
         title = tk.Frame(top, bg=SURFACE)
         title.grid(row=0, column=0, sticky="ew")
-        self._section_title(title, "Aplicativos na inicialização", "Lista somente de leitura; nenhum item será desligado ou removido.")
+        self._section_title(title, "Aplicativos na inicialização", "Itens do usuário podem ser desativados e reativados; entradas do computador são somente leitura.")
         self._button(top, "Atualizar lista", self._load_startup, compact=True).grid(row=0, column=1, sticky="ne", padx=(12, 0))
-        columns = ("name", "scope", "command")
+        columns = ("name", "scope", "state", "command")
         table = ttk.Treeview(card, columns=columns, show="headings", selectmode="browse")
-        for name, title, width in (("name", "NOME", 210), ("scope", "LOCAL", 150), ("command", "COMANDO / CAMINHO", 520)):
+        for name, title, width in (("name", "NOME", 190), ("scope", "LOCAL", 145),
+                                   ("state", "ESTADO", 105), ("command", "COMANDO / CAMINHO", 500)):
             table.heading(name, text=title)
             table.column(name, width=width, minwidth=100, stretch=name == "command")
         scroll = ttk.Scrollbar(card, orient="vertical", command=table.yview)
@@ -552,6 +621,11 @@ class OptimizerApp:
         table.grid(row=1, column=0, sticky="nsew")
         scroll.grid(row=1, column=1, sticky="ns")
         self.startup_table = table
+        self.startup_rows = {}
+        actions = tk.Frame(card, bg=SURFACE)
+        actions.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self._button(actions, "Desativar selecionado", self._disable_startup, primary=True).pack(side="left")
+        self._button(actions, "Reativar selecionado", self._restore_startup).pack(side="left", padx=(8, 0))
         self._load_startup()
 
     def _load_startup(self):
@@ -562,9 +636,64 @@ class OptimizerApp:
         if not hasattr(self, "startup_table") or not self.startup_table.winfo_exists():
             return
         self.startup_table.delete(*self.startup_table.get_children())
-        for entry in entries:
-            self.startup_table.insert("", "end", values=(entry["name"], entry["scope"], entry["command"]))
-        self._set_status(f"{len(entries)} entradas encontradas · modo somente leitura", GREEN)
+        self.startup_rows = {}
+        for index, entry in enumerate(entries):
+            iid = str(index)
+            self.startup_rows[iid] = entry
+            state = "Ativado" if entry.get("enabled", True) else "Desativado"
+            self.startup_table.insert("", "end", iid=iid,
+                                      values=(entry["name"], entry["scope"], state, entry["command"]))
+        self._set_status(f"{len(entries)} entradas · itens pessoais podem ser restaurados", GREEN)
+
+    def _selected_startup_entry(self):
+        if not hasattr(self, "startup_table") or not self.startup_table.winfo_exists():
+            return None
+        selection = self.startup_table.selection()
+        return self.startup_rows.get(selection[0]) if selection else None
+
+    def _disable_startup(self):
+        entry = self._selected_startup_entry()
+        if not entry:
+            self._set_status("Selecione um item da inicialização.", YELLOW)
+            return
+        if not entry.get("manageable"):
+            self._set_status("Esse item é somente leitura; só altero entradas do usuário atual.", YELLOW)
+            return
+        if not entry.get("enabled", True):
+            self._set_status("Esse item já está desativado. Use Reativar selecionado para restaurá-lo.", YELLOW)
+            return
+        if not messagebox.askyesno(
+            "Desativar inicialização",
+            f"Impedir que {entry['name']} inicie automaticamente para este usuário? O valor original será salvo para restauração.",
+            parent=self.root,
+        ):
+            return
+        self._run_task(lambda: core.disable_startup_entry(entry["id"]),
+                       lambda message: self._startup_changed(message),
+                       message="Salvando a entrada e desativando…")
+
+    def _restore_startup(self):
+        entry = self._selected_startup_entry()
+        if not entry:
+            self._set_status("Selecione um item da inicialização.", YELLOW)
+            return
+        if entry.get("enabled", True):
+            self._set_status("Esse item já está ativado.", YELLOW)
+            return
+        self._run_task(lambda: core.restore_startup_entry(entry["id"]),
+                       lambda message: self._startup_changed(message),
+                       message="Reativando a entrada salva…")
+
+    def _restore_saved_startup(self, entry_id):
+        self._run_task(lambda: core.restore_startup_entry(entry_id),
+                       lambda message: self._startup_changed(message),
+                       message="Reativando a entrada salva…")
+
+    def _startup_changed(self, message):
+        self._set_status(message, GREEN)
+        self._load_startup()
+        if self.active_page == "Restauração":
+            self._render_restore_list()
 
     def _cleanup_page(self, parent):
         card = self._card(parent)
@@ -667,7 +796,12 @@ class OptimizerApp:
             card.pack(fill="x", pady=(0, 9))
             tk.Label(card, text=item["title"], bg=SURFACE, fg=TEXT,
                      font=("Segoe UI", 10, "bold")).pack(side="left")
-            action = self._restore_power_plan if item["kind"] == "power" else lambda k=item["id"]: self._restore_tweak(k)
+            if item["kind"] == "power":
+                action = self._restore_power_plan
+            elif item["kind"] == "startup":
+                action = lambda k=item["id"]: self._restore_saved_startup(k)
+            else:
+                action = lambda k=item["id"]: self._restore_tweak(k)
             self._button(card, "Restaurar", action, compact=True).pack(side="right")
 
     def _restore_everything(self):

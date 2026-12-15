@@ -13,3 +13,12 @@ python -m PyInstaller `
     (Join-Path $root "main.py")
 
 Write-Host "Executável criado em: $(Join-Path $root 'dist\SKOptimizer.exe')"
+
+$versionSource = Get-Content (Join-Path $root "optimizer\version.py") -Raw
+if ($versionSource -notmatch 'VERSION\s*=\s*"(\d+\.\d+\.\d+)"') {
+    throw "Não foi possível identificar a versão em optimizer\version.py"
+}
+$versionedName = "SKOptimizer-v$($Matches[1])-windows-x64.exe"
+Copy-Item -LiteralPath (Join-Path $root "dist\SKOptimizer.exe") `
+    -Destination (Join-Path $root "dist\$versionedName") -Force
+Write-Host "Asset de release criado em: $(Join-Path $root "dist\$versionedName")"

@@ -346,6 +346,11 @@ def saved_changes() -> list[dict]:
     ]
     if state.get("power", {}).get("original_guid"):
         changes.append({"id": "power", "title": "Plano de energia", "kind": "power"})
+    changes.extend(
+        {"id": entry_id, "title": str(saved.get("name", entry_id)), "kind": "startup"}
+        for entry_id, saved in state.get("startup_disabled", {}).items()
+        if entry_id.startswith("hkcu_run:")
+    )
     return changes
 
 
@@ -353,7 +358,12 @@ def restore_all() -> list[str]:
     restored = []
     for item in saved_changes():
         try:
-            message = restore_power_plan() if item["kind"] == "power" else restore_tweak(item["id"])
+            if item["kind"] == "power":
+                message = restore_power_plan()
+            elif item["kind"] == "startup":
+                message = restore_startup_entry(item["id"])
+            else:
+                message = restore_tweak(item["id"])
             restored.append(message)
         except Exception as error:
             restored.append(f"Falha em {item['title']}: {error}")
@@ -365,26 +375,94 @@ def startup_entries() -> list[dict]:
     import winreg
 
     entries = []
+    disabled = _state().get("startup_disabled", {})
     locations = [
-        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Usuário"),
-        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run", "Computador"),
-        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "Computador 32 bits"),
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", "Usuário", "hkcu_run:"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run", "Computador", "hklm_run:"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "Computador 32 bits", "hklm32_run:"),
     ]
-    for root, key, scope in locations:
+    for root, key, scope, prefix in locations:
         try:
             with winreg.OpenKey(root, key, 0, winreg.KEY_READ) as handle:
                 for index in range(winreg.QueryInfoKey(handle)[1]):
                     name, value, _kind = winreg.EnumValue(handle, index)
-                    entries.append({"name": str(name), "command": str(value), "scope": scope})
+                    entries.append({"id": prefix + str(name), "name": str(name),
+                                    "command": str(value), "scope": scope,
+                                    "enabled": True, "manageable": root == winreg.HKEY_CURRENT_USER})
         except OSError:
             continue
     startup = Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup"
     try:
         for item in startup.iterdir():
-            entries.append({"name": item.name, "command": str(item), "scope": "Pasta do usuário"})
+            entries.append({"id": "user_startup_file:" + item.name, "name": item.name,
+                            "command": str(item), "scope": "Pasta do usuário",
+                            "enabled": True, "manageable": False})
     except OSError:
         pass
+    for entry_id, saved in disabled.items():
+        if entry_id.startswith("hkcu_run:"):
+            entries.append({"id": entry_id, "name": str(saved.get("name", entry_id[9:])),
+                            "command": str(saved.get("value", "")), "scope": "Usuário",
+                            "enabled": False, "manageable": True})
     return entries[:300]
+
+
+def disable_startup_entry(entry_id: str) -> str:
+    _ensure_windows()
+    import winreg
+
+    prefix = "hkcu_run:"
+    if not entry_id.startswith(prefix) or len(entry_id) <= len(prefix):
+        raise ValueError("Por segurança, só é possível alterar itens da inicialização do usuário atual.")
+    name = entry_id[len(prefix):]
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    state = _state()
+    disabled = state.setdefault("startup_disabled", {})
+    if entry_id in disabled:
+        return "Esse item já está desativado e pode ser reativado."
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                        winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as handle:
+        value, value_type = winreg.QueryValueEx(handle, name)
+        if value_type not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+            raise RuntimeError("O tipo de entrada não é compatível com restauração segura.")
+        disabled[entry_id] = {"name": name, "value": value, "type": int(value_type)}
+        _save_json(STATE_PATH, state)
+        try:
+            winreg.DeleteValue(handle, name)
+        except Exception:
+            del disabled[entry_id]
+            _save_json(STATE_PATH, state)
+            raise
+    _record(name, "Desativado na inicialização", "Valor original salvo para restauração.")
+    return f"{name} foi desativado da inicialização deste usuário."
+
+
+def restore_startup_entry(entry_id: str) -> str:
+    _ensure_windows()
+    import winreg
+
+    state = _state()
+    disabled = state.get("startup_disabled", {})
+    saved = disabled.get(entry_id)
+    if not saved or not entry_id.startswith("hkcu_run:"):
+        return "Nenhum estado salvo para restaurar esse item de inicialização."
+    name = str(saved["name"])
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path, 0,
+                            winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as handle:
+        try:
+            current, _kind = winreg.QueryValueEx(handle, name)
+        except FileNotFoundError:
+            current = None
+        if current is not None and current != saved["value"]:
+            raise RuntimeError(f"A entrada {name} foi alterada por outro programa; o backup foi mantido.")
+        winreg.SetValueEx(handle, name, 0, int(saved["type"]), saved["value"])
+    del disabled[entry_id]
+    if not disabled:
+        state.pop("startup_disabled", None)
+    _save_json(STATE_PATH, state)
+    _record(name, "Reativado na inicialização", "Valor salvo reaplicado.")
+    return f"{name} foi reativado na inicialização."
 
 
 def scan_temp_files(min_age_days: int = 7) -> list[dict]:

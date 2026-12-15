@@ -1,6 +1,6 @@
 # SK Optimizer
 
-Otimizador nativo para Windows, independente do SK Rejoin. Esta primeira versão oferece diagnóstico local, ajustes reversíveis por usuário, inspeção da inicialização e prévia de arquivos temporários antigos.
+Otimizador nativo para Windows, independente do SK Rejoin. A versão inicial oferece diagnóstico local, ajustes reversíveis por usuário, inspeção da inicialização e prévia de arquivos temporários antigos.
 
 ## Requisitos
 
@@ -23,18 +23,19 @@ python -m pip install -r requirements-build.txt
 .\build_windows.ps1
 ```
 
-O arquivo será criado em `dist\SKOptimizer.exe`.
+O build cria `dist\SKOptimizer.exe` e uma cópia versionada pronta para anexar ao release.
 
 ## Escopo da versão inicial
 
 - **Painel:** uso de CPU, memória, armazenamento, plano de energia e atividade recente.
 - **Diagnóstico:** verificações somente de leitura para Windows, memória, espaço em disco e plano de energia.
 - **Otimização:** ativa o Modo de Jogo, desativa transparência e permite selecionar um plano de energia já instalado. As alterações de Registro ficam em `HKCU`; o plano anterior é salvo para restauração.
-- **Inicialização:** lista entradas conhecidas do Registro e pastas de inicialização, sem desativá-las ou removê-las.
+- **Inicialização:** permite desativar e reativar entradas `Run` do usuário atual, com backup local; entradas do computador e pastas de inicialização ficam somente para consulta.
 - **Limpeza:** mostra arquivos com mais de sete dias apenas na pasta temporária do usuário. A exclusão exige seleção e confirmação; pastas, links simbólicos e a pasta Windows não são tocados.
 - **Restauração:** desfaz os ajustes de Registro e energia registrados pelo aplicativo.
+- **Atualizações:** consulta o release estável do repositório fixo, baixa o executável correspondente e confere o SHA-256 informado pelo GitHub antes de substituir e reabrir o app.
 
-Estado e histórico ficam em `%LOCALAPPDATA%\SKOptimizer`. Ajustes são aplicados somente depois de clicar em **Aplicar**. O app não baixa scripts ou executáveis, não desativa serviços e não altera configurações globais do Windows.
+Estado, histórico e arquivos temporários do atualizador ficam em `%LOCALAPPDATA%\SKOptimizer`. Ajustes são aplicados somente depois de uma ação explícita. O atualizador baixa somente o executável do release fixo e confere o tamanho e SHA-256 antes de substituir o arquivo atual. O app não desativa antivírus, Windows Update ou serviços de segurança e não usa limpador de RAM.
 
 ## Estrutura
 
