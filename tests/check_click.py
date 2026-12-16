@@ -26,6 +26,16 @@ def check(window):
             window.evaluate_js("window.confirm=()=>true;document.getElementById('quickUndo').click()")
             wait("!!document.getElementById('reviewAgain') && !writing")
             assert not isolated.values and not core.saved_changes()
+            window.evaluate_js("extra('maximum')")
+            wait("!!document.getElementById('applyMax')")
+            window.evaluate_js("document.getElementById('applyMax').click()")
+            wait("!!document.getElementById('saveMax') && !writing")
+            assert len(core.saved_changes()) >= 22
+            window.evaluate_js("document.getElementById('returnMax').click()")
+            wait("!!document.getElementById('undoMax')")
+            window.evaluate_js("document.getElementById('undoMax').click()")
+            wait("!!document.getElementById('returnMax') && !writing")
+            assert not isolated.values and not core.saved_changes()
             success.append(True)
         finally:
             isolated.doCleanups()

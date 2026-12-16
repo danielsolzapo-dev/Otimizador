@@ -1,8 +1,8 @@
 # SK Optimizer
 
-Aplicativo Windows com painel HTML integrado, 52 preferências, diagnóstico, monitor de recursos e recuperação por usuário.
+Aplicativo Windows com painel HTML integrado, 88 preferências, diagnóstico, monitor de recursos e recuperação por usuário.
 
-**[Baixar a versão atual](https://github.com/danielsolzapo-dev/Otimizador/releases/latest)** · [30 recursos da v0.3.0](docs/RELEASE-0.3.0.md) · [Catálogo de ajustes](docs/CATALOGO.md)
+**[Baixar a versão atual](https://github.com/danielsolzapo-dev/Otimizador/releases/latest)** · [Novidades da v0.4.0](docs/RELEASE-0.4.0.md) · [Mapa da Central GTweaks](docs/GTWEAKS.md)
 
 **Otimizar • One Click** aplica de imediato até 12 preferências de jogos, interface e sugestões. Clique em **Ver 12 ajustes** para consultar o impacto primeiro ou desfazer o lote mais recente. Ajustes opcionais ficam em **Perfis**. O aplicativo não mede ganhos de FPS. Confira o resultado no seu computador após novo login.
 
@@ -79,4 +79,25 @@ O executável aceita os mesmos argumentos. O backup é local por usuário e não
 
 A janela principal reproduz o painel HTML em WebView2 com os recursos incorporados no executável. As medições vêm do Windows, com atualização em intervalos de oito segundos enquanto o painel está visível. Os gráficos acumulam até 14 leituras desde a abertura. O diagnóstico agrupa a memória residente por nome de processo. Os totais podem incluir páginas compartilhadas.
 
-Para desenvolvimento, instale as dependências de requirements-build.txt e use Python 3.14 x64 com Microsoft Edge WebView2 Runtime no Windows. Se a inicialização do WebView2 falhar, a interface clássica continua disponível como alternativa. O comando `SKOptimizer-v0.3.0-windows-x64.exe --check-ui` verifica o painel e abre as nove ferramentas em uma janela oculta, sem aplicar ajustes. O código de saída zero indica sucesso.
+Para desenvolvimento, instale as dependências de requirements-build.txt e use Python 3.14 x64 com Microsoft Edge WebView2 Runtime no Windows. Se a inicialização do WebView2 falhar, a interface clássica continua disponível como alternativa. O comando `SKOptimizer-v0.4.0-windows-x64.exe --check-ui` verifica o painel e abre as nove ferramentas em uma janela oculta, sem aplicar ajustes. O código de saída zero indica sucesso.
+
+## Desempenho máximo • v0.3.1
+
+Abra **Desempenho máximo** no painel. A prévia mostra 25 preferências, incluindo as 12 do One Click. Aplicar reduz efeitos, limita sugestões, usa ícones em vez de miniaturas e pode desativar a captura da Game Bar. As preferências disponíveis variam por versão do Windows. A gravação dos valores não garante melhora de FPS. Use **Comparar** para observar as medições. Alguns efeitos exigem novo login.
+
+O botão **Desfazer último lote** desta tela atua somente nas alterações de Desempenho máximo. Ajustes anteriores do One Click mantêm seu próprio histórico. Modificações externas ficam para revisão.
+
+**Remover apps opcionais** consulta uma lista fixa de 21 aplicativos da Store na conta atual. Nenhum vem marcado. Confira os nomes antes de confirmar. A remoção pode apagar dados locais, não é revertida pelo backup das preferências e pode exigir reinstalação pela Microsoft Store. O programa preserva componentes do sistema, bibliotecas, drivers e proteções. A desinstalação não é necessária para usar o perfil.
+
+## 0.4.0 • Central GTweaks
+
+A integração local usa os dados revisados do catálogo GTweaks / WinUtil. Consulte [a licença MIT original](optimizer/gtdata/LICENSE.txt). Nenhum binário ou script de instalação vindo do ZIP é invocado. Os ajustes e os comandos do SK são implementações próprias.
+
+- **Aplicativos** oferece 363 entradas com seleção, busca, categorias, importação e exportação. WinGet e Chocolatey dependem de instalação prévia. Revise os identificadores dos pacotes, os termos do fornecedor e as permissões. Atualizar o catálogo instalado identifica pacotes para revisão antes da confirmação.
+- **Perfis** reúne 88 preferências, incluindo 36 novas opções. Políticas por usuário podem não funcionar em todas as edições. Um valor verificado no Registro não implica que o Windows ou um aplicativo o tenha aplicado.
+- **Windows e Manutenção** reúne atalhos e comandos com confirmação. Comandos administrativos podem exigir UAC, rede e reinicialização. A restauração dos perfis não cobre programas, componentes opcionais nem comandos de manutenção. As operações de máquina que possuem reversão específica exibem sua própria ação Restaurar.
+- **Inspeção** consulta serviços, tarefas e histórico de atualizações. Pendências dependem do cache do Windows.
+- **Mídia ISO** depende do ADK instalado para criar imagens. Use origens confiáveis, drivers assinados e uma pasta vazia. Não formata unidades, não contorna requisitos de instalação e não configura credenciais.
+- **Aparência** inclui escolha de tema e escala, além dos créditos.
+
+A compilação usa Python 3.14 x64 no Windows. Instale requirements-build.txt e execute build_windows.ps1. Para validar sem aplicar mudanças, use python -m unittest discover -s tests e o argumento --check-ui no executável.

@@ -182,7 +182,7 @@ class OptimizerTests(unittest.TestCase):
         from optimizer import catalog
         extra = [k for pack in catalog.PACKS.values() for k in pack]
         self.assertEqual(len(set(extra)), 40)
-        self.assertEqual(len(core.TWEAKS), 52)
+        self.assertEqual(len(core.TWEAKS), 88)
         self.assertEqual(len(set(catalog.QUICK)), 12)
         self.assertEqual(len({tuple(core.TWEAKS[k]["values"][0][:2]) for k in extra}), 40)
 
@@ -257,3 +257,26 @@ class OptimizerTests(unittest.TestCase):
         self.assertEqual(self.values[catalog.DESK, "MenuShowDelay"], "150")
         core.restore_tweak("menus")
         self.assertEqual(self.values[catalog.DESK, "MenuShowDelay"], "470")
+
+    def test_maximum_isolated(self):
+        from optimizer import boost
+        boost.run()
+        previous = self.values.copy()
+        quick = boost.latest_batch()
+        self.assertEqual(len(boost.run(maximum=True)["items"]), 25)
+        self.assertNotEqual(quick, boost.latest_batch(True))
+        self.assertEqual(quick, boost.latest_batch())
+        self.assertEqual(len(boost.last()["items"]), 12)
+        self.assertEqual(len(boost.last(True)["items"]), 25)
+        boost.undo(maximum=True)
+        self.assertEqual(self.values, previous)
+        boost.undo()
+        self.assertFalse(self.values)
+
+    def test_maximum_first(self):
+        from optimizer import boost
+        boost.run(maximum=True)
+        self.assertIsNone(boost.latest_batch())
+        self.assertTrue(boost.latest_batch(True))
+        boost.undo(maximum=True)
+        self.assertFalse(self.values)

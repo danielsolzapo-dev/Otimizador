@@ -10,6 +10,8 @@ python -m PyInstaller `
     --windowed `
     --add-data "optimizer/dashboard.html;optimizer" `
     --add-data "optimizer/dashboard.js;optimizer" `
+    --add-data "optimizer/suite.js;optimizer" `
+    --add-data "optimizer/gtdata;optimizer/gtdata" `
     --collect-all webview `
     --collect-all pythonnet `
     --collect-all clr_loader `

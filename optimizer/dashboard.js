@@ -29,7 +29,8 @@ async function update(manual=true){
   pending=true
   if(manual)refreshLabel('Atualizando…')
   try{
-    const {snapshot:s,changes,history,version}=await call('home')
+    const {snapshot:s,changes,history,version,prefs}=await call('home')
+    appearance(prefs)
     const m=s.memory,d=s.disk,t=Math.floor(s.uptime_seconds/60)
     $('.hero h2').textContent='Memória em '+m.used_percent+'% de uso'
     $('.user small').textContent=s.os
@@ -107,9 +108,10 @@ function profiles(d,j){
     '<small>Apenas este usuário. Algumas mudanças aparecem após novo login.</small>'+
     (j===2?tools('<select id=power>'+d.plans.map(p=>'<option value="'+escapeText(p.guid)+'" '+(p.active?'selected':'')+'>'+escapeText(p.name)+'</option>').join('')+'</select>'+btn('plan','Aplicar plano')):'')
   const picked=()=>[...body.querySelectorAll('input:checked')].map(el=>el.value)
-  function choose(list){if(!list)return;body.querySelectorAll('input').forEach(el=>el.checked=!el.disabled&&list.includes(el.value));$('dialog .list').dispatchEvent(new Event('selectionupdated'));feedback.textContent=picked().length+' marcados · '+(list.length-picked().length)+' indisponíveis'}
+  function choose(list){if(!list)return;$('#findPref').value='';$('#cat').selectedIndex=0;$('#state').selectedIndex=0;body.querySelectorAll('input[type=checkbox]').forEach(el=>el.checked=!el.disabled&&list.includes(el.value));$('dialog .list').dispatchEvent(new Event('selectionupdated'));feedback.textContent=picked().length+' marcados · '+(list.length-picked().length)+' indisponíveis'}
   if(j===3){
     catalogTools(d)
+    if(gtPick){gtPick=false;$('#group').value='GT • Padrão';$('#findPref').value='';$('#cat').value='GT • Área de trabalho';$('#cat').onchange()}
     bind('choose',()=>choose(d.groups[$('#group').value]));bind('clear',()=>choose([]))
     bind('import',()=>action('load',null,null,choose))
     bind('export',()=>action('export',picked(),null,n=>feedback.textContent=n))
@@ -229,7 +231,7 @@ window.addEventListener('pywebviewready',()=>{update(false);setInterval(()=>{if(
 document.addEventListener('dragover',e=>e.preventDefault())
 document.addEventListener('drop',e=>e.preventDefault())
 
-const extraTitles={quick:'One Click',quick_preview:'Prévia do One Click',monitor:'Monitor de recursos',journal:'Histórico de atividade'}
+const extraTitles={suite:'Central de ferramentas',maximum:'Desempenho máximo',optional:'Aplicativos opcionais',quick:'One Click',quick_preview:'Prévia do One Click',monitor:'Monitor de recursos',journal:'Histórico de atividade'}
 let sessionFavorites=new Set(), monitorTimer=null
 function extra(name){
   if(writing)return
@@ -250,6 +252,9 @@ function extra(name){
       if(token!==generation)return
       const d=await call(name)
       if(token!==generation)return
+      if(name==='suite')renderSuite(d)
+      if(name==='maximum')renderMaximum(d)
+      if(name==='optional')renderOptional(d)
       if(name==='monitor')renderMonitor(d)
       if(name==='journal')renderJournal(d)
       if(name==='quick_preview')renderPlan(d)
@@ -367,3 +372,56 @@ bind('oneClick',()=>extra('quick'))
 bind('previewQuick',()=>extra('quick_preview'))
 bind('resource',()=>extra('monitor'))
 bind('journal',()=>extra('journal'))
+
+bind('maximum',()=>extra('maximum'))
+function renderMaximum(d){
+  const count=d.items.filter(i=>i[1]==='Disponível').length
+  subtitle.textContent=count+' de '+d.items.length+' ajustes disponíveis para o usuário atual.'
+  body.innerHTML='<div class=maxNotice>Reduz efeitos e sugestões, troca miniaturas por ícones e desativa gravações da Game Bar. Alguns efeitos exigem novo login.</div>'+
+    tools(btn('applyMax','Aplicar ajustes ('+count+')',true)+(d.undo?btn('undoMax','Desfazer último lote'):'')+(d.last.time?btn('lastMax','Último relatório'):''))+
+    '<div class="list maxItems">'+d.items.map(([title,state,previous,target],i)=>'<div class=row><span>'+escapeText(title)+'<small>'+escapeText(d.effects[i])+'</small></span><b>'+escapeText(state==='Disponível'?previous+' → '+target:state)+'</b></div>').join('')+'</div>'+
+    '<h3 style="margin-top:16px">Revisar separadamente</h3><small>Os ajustes acima não desinstalam apps, não apagam arquivos e não alteram serviços ou proteções do Windows.</small>'+
+    tools(btn('optional','Remover apps opcionais')+btn('startupMax','Inicialização')+btn('cleanMax','Temporários')+btn('compareMax','Comparar'))
+  $('#applyMax').disabled=count===0
+  bind('optional',()=>extra('optional'))
+  bind('startupMax',()=>show(7));bind('cleanMax',()=>show(8));bind('compareMax',()=>show(4))
+  bind('applyMax',()=>action('max_apply',null,'Aplicar até '+count+' ajustes de desempenho? As mudanças podem afetar miniaturas, efeitos visuais e gravação de clipes. Será salvo um backup por ajuste.',renderMaxResult))
+  if($('#lastMax'))bind('lastMax',()=>renderMaxResult(d.last))
+  if($('#undoMax'))bind('undoMax',()=>action('max_undo',null,'Restaurar o último lote de Desempenho máximo? Aplicativos desinstalados não serão reinstalados.',lines=>{
+    subtitle.textContent='Resultado da restauração'
+    body.innerHTML='<div class=list><small>'+escapeText(lines.join('\n'))+'</small></div>'+tools(btn('returnMax','Voltar aos ajustes'))
+    bind('returnMax',()=>extra('maximum'))
+  }))
+}
+function renderMaxResult(d){
+  subtitle.textContent=d.status+' · '+d.time.replace('T',' ')
+  body.innerHTML='<div class=list>'+rows(d.items.map(i=>[i.title,i.state==='Aplicado'?i.before+' → '+i.target+' · Aplicado':i.state]))+'</div><small>'+
+    escapeText(d.rollback.join('\n')||'Alguns efeitos só aparecem após novo login.')+'</small>'+
+    tools(btn('returnMax','Voltar aos ajustes')+btn('saveMax','Exportar relatório')+btn('cmp','Comparar'))
+  bind('returnMax',()=>extra('maximum'))
+  bind('saveMax',()=>action('max_export',null,null,n=>feedback.textContent=n))
+  bind('cmp',()=>show(4))
+}
+function renderOptional(d){
+  subtitle.textContent='Aplicativos da Microsoft Store que podem ser removidos apenas desta conta.'
+  body.innerHTML='<div class=maxNotice>A desinstalação pode apagar dados locais do aplicativo. A restauração de ajustes não reinstala apps nem recupera esses dados. Salve o que precisar antes de continuar.</div>'+
+    '<div class=list>'+(d.map(([k,name],index)=>'<label class=choice><input type=checkbox class=optionalItem value="'+index+'"><span>'+escapeText(name)+'<small>'+escapeText(k)+'</small></span></label>').join('')||'<small>Nenhum dos aplicativos opcionais da lista foi encontrado.</small>')+'</div>'+
+    tools((d.length?btn('uninstall','Desinstalar (0)'):'')+btn('returnMax','Voltar aos ajustes')+btn('osApps','Apps do Windows'))+
+    '<small>Para reinstalar um aplicativo, procure-o na Microsoft Store. A disponibilidade pode mudar.</small>'
+  bind('returnMax',()=>extra('maximum'))
+  bind('osApps',()=>action('settings',null,null,n=>feedback.textContent=n))
+  if(!d.length)return
+  const picked=()=>[...body.querySelectorAll('.optionalItem:checked')].map(el=>d[Number(el.value)])
+  const refresh=()=>{$('#uninstall').disabled=!picked().length;$('#uninstall').textContent='Desinstalar ('+picked().length+')'}
+  $('dialog .list').onchange=refresh;refresh()
+  bind('uninstall',()=>{
+    const list=picked()
+    if(!list.length)return
+    const question='Desinstalar da sua conta?\n\n'+list.map(i=>'• '+i[1]).join('\n')+'\n\nDados locais podem ser perdidos. Esta ação não pode ser desfeita pelo SK Optimizer.'
+    action('remove_optional',list.map(i=>i[0]),question,results=>{
+      subtitle.textContent='Resultado por aplicativo'
+      body.innerHTML='<div class=list>'+rows(results)+'</div>'+tools(btn('reloadApps','Atualizar lista')+btn('returnMax','Voltar aos ajustes'))
+      bind('reloadApps',()=>extra('optional'));bind('returnMax',()=>extra('maximum'))
+    })
+  })
+}

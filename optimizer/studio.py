@@ -4,7 +4,7 @@ import platform
 import sys
 from datetime import datetime
 from pathlib import Path
-from . import core, catalog
+from . import core, catalog, gtprefs
 from .version import VERSION
 
 EXPLORER = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
@@ -37,11 +37,13 @@ for group, items in catalog.PACKS.items():
         core.TWEAKS[key] = dict(title=title, description=description, values=[(path, name, value)],
                                 minimum=build[0] if build else 10240)
 GROUPS["One Click"] = list(catalog.QUICK)
+gtprefs.add(core.TWEAKS, GROUPS)
 CATEGORIES = {k: next(g for g, keys in GROUPS.items() if k in keys) for k in core.TWEAKS}
 
 
 def supported(key):
-    return core.SUPPORTED and sys.getwindowsversion().build >= core.TWEAKS[key].get("minimum", 22000 if key == "compact" else 10240)
+    spec = core.TWEAKS[key]
+    return core.SUPPORTED and spec.get("minimum", 22000 if key == "compact" else 10240) <= sys.getwindowsversion().build <= spec.get("maximum", 999999)
 
 
 def read_profile(path):

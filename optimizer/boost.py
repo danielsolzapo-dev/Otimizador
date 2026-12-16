@@ -6,31 +6,32 @@ import os
 from . import core, studio, catalog
 
 
-def location():
-    return core.APP_DIR / "one-click.json"
+def location(maximum=False):
+    return core.APP_DIR / ("maximum.json" if maximum else "one-click.json")
 
 
-def last():
-    return core._load_json(location(), {})
+def last(maximum=False):
+    return core._load_json(location(maximum), {})
 
 
-def latest_batch():
+def latest_batch(maximum=False):
     batches = core._state().get("batches", {})
-    return next((batches[k] for k in reversed(batches) if k in catalog.QUICK), None)
+    return next((batches[k] for k in reversed(batches) if k in catalog.MAXIMUM
+                 and str(batches[k]).startswith("max-") == maximum), None)
 
 
-def preview():
+def preview(maximum=False):
     rows = studio.preview()
-    return {"items": [(core.TWEAKS[k]["title"], *rows[k]) for k in catalog.QUICK],
-            "undo": bool(latest_batch()), "last": last()}
+    return {"items": [(core.TWEAKS[k]["title"], *rows[k]) for k in (catalog.MAXIMUM if maximum else catalog.QUICK)],
+            "undo": bool(latest_batch(maximum)), "last": last(maximum)}
 
 
-def undo(batch=None, *, partial=False):
-    batch = batch or latest_batch()
+def undo(batch=None, *, partial=False, maximum=False):
+    batch = batch or latest_batch(maximum)
     if not batch:
         return ["Nenhum lote pendente."]
     results = []
-    for k in reversed(catalog.QUICK):
+    for k in reversed(catalog.MAXIMUM if maximum else catalog.QUICK):
         if core._state().get("batches", {}).get(k) != batch:
             continue
         try:
@@ -43,15 +44,16 @@ def undo(batch=None, *, partial=False):
     return results
 
 
-def run():
+def run(maximum=False):
+    keys = catalog.MAXIMUM if maximum else catalog.QUICK
     start = monotonic()
-    token = uuid4().hex
+    token = ("max-" if maximum else "") + uuid4().hex
     rows = studio.preview()
     report = {"time": datetime.now().isoformat(timespec="seconds"), "items": [],
               "status": "Em andamento", "rollback": []}
-    core._save_json(location(), report)
+    core._save_json(location(maximum), report)
     try:
-        for k in catalog.QUICK:
+        for k in keys:
             state, previous, target = rows[k]
             item = {"title": core.TWEAKS[k]["title"], "before": previous, "target": target, "state": state}
             report["items"].append(item)
@@ -67,19 +69,19 @@ def run():
             item["state"] = "Aplicado"
         count = sum(i["state"] == "Aplicado" for i in report["items"])
         report["status"] = f"{count} ajustes aplicados" if count else "Nenhuma alteração necessária ou disponível"
-        core._record("One Click", "Concluído", report["status"])
+        core._record("Desempenho máximo" if maximum else "One Click", "Concluído", report["status"])
     except Exception as exc:
-        report["rollback"] = undo(token, partial=True)
+        report["rollback"] = undo(token, partial=True, maximum=maximum)
         report["status"] = f"Falha • {exc}"
         remaining = core._state().get("batches", {})
-        for k, item in zip(catalog.QUICK, report["items"]):
+        for k, item in zip(keys, report["items"]):
             if remaining.get(k) == token:
                 item["state"] = "Revisar em Restauração"
             elif item["state"] == "Aplicado":
                 item["state"] = "Revertido"
     report["seconds"] = round(monotonic() - start, 2)
-    core._save_json(location(), report)
-    return dict(report, undo=bool(latest_batch()))
+    core._save_json(location(maximum), report)
+    return dict(report, undo=bool(latest_batch(maximum)))
 
 
 def monitor():

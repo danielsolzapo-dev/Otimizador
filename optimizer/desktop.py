@@ -5,8 +5,9 @@ from collections import Counter
 from pathlib import Path
 from threading import Event, Lock
 
-from . import core, studio, updater, boost
+from . import core, studio, updater, boost, optional_apps
 from .version import VERSION
+from . import gttools, media
 
 
 def memory_rows():
@@ -24,11 +25,13 @@ class Desktop:
         self._lock = Lock()
         self._cancel = Event()
         self._files = []
+        self._apps = {}
         self._review = {}
         self._base = {}
         self._current = {}
         self._release = None
         self._window = None
+        self._media = None
 
     def cancel(self):
         self._cancel.set()
@@ -52,12 +55,74 @@ class Desktop:
         path = Path(dest if isinstance(dest, str) else dest[0])
         if path.suffix.lower() != ".json":
             raise ValueError("Salve como .json.")
-        if path.resolve() in (core.STATE_PATH.resolve(), core.HISTORY_PATH.resolve(), boost.location().resolve()):
+        if path.resolve().is_relative_to(core.APP_DIR.resolve()):
             raise ValueError("Este arquivo está reservado para recuperação.")
         path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
         return "Arquivo exportado."
 
     def _handle(self, action, data):
+        if action == "suite":
+            prefs = core._load_json(core.APP_DIR/"appearance.json", {})
+            return dict(apps=gttools.catalog(), panels=list(gttools.PANELS), admin=list(gttools.ADMIN),
+                        managers={k: bool(gttools.manager(k)) for k in ("winget", "choco")},
+                        license=(gttools.DATA/"LICENSE.txt").read_text(encoding="utf8"), prefs=prefs)
+        if action == "appearance":
+            if data["theme"] not in ("auto", "light", "dark") or data["size"] not in range(85, 126):
+                raise ValueError("Preferência inválida.")
+            core._save_json(core.APP_DIR/"appearance.json", {"theme": data["theme"], "size": data["size"]})
+            return "Aparência salva."
+        if action == "pkg":
+            return gttools.packages(data)
+        if action == "pkg_installed":
+            return gttools.installed(data)
+        if action == "pkg_save":
+            if not data or not all(k in gttools.catalog() for k in data):
+                raise ValueError("Selecione aplicativos válidos.")
+            return self._save("apps-sk.json", {"schema": "sk-apps-1", "apps": data})
+        if action == "pkg_load":
+            from webview import FileDialog
+            chosen = self._window.create_file_dialog(FileDialog.OPEN, file_types=("JSON (*.json)",))
+            if not chosen:
+                return None
+            path = Path(chosen[0])
+            if path.stat().st_size > 65536:
+                raise ValueError("Arquivo de seleção muito grande.")
+            contents = json.loads(path.read_text(encoding="utf-8-sig"))
+            keys = contents.get("apps") if isinstance(contents,dict) else contents
+            if not isinstance(keys, list) or not keys or not all(isinstance(k,str) and k in gttools.catalog() for k in keys):
+                raise ValueError("Lista incompatível ou com identificador desconhecido.")
+            return list(dict.fromkeys(keys))
+        if action == "wincheck":
+            return gttools.inspect_windows(data)
+        if action == "wingetfix":
+            return gttools.register_winget()
+        if action == "winpanel":
+            return gttools.open_panel(data)
+        if action == "maintenance":
+            if data in ("add_plan", "del_plan"):
+                return gttools.ultimate(data == "del_plan")
+            return gttools.admin(data)
+        if action == "media":
+            if not self._media:
+                self._media = media.Media(self._window)
+            return self._media.command(data)
+        if action == "maximum":
+            data = boost.preview(maximum=True)
+            data["effects"] = [core.TWEAKS[k]["description"] for k in studio.catalog.MAXIMUM]
+            return data
+        if action == "max_apply":
+            return boost.run(maximum=True)
+        if action == "max_undo":
+            return boost.undo(maximum=True)
+        if action == "max_export":
+            return self._save("desempenho-maximo.json", boost.last(maximum=True))
+        if action == "optional":
+            self._apps = {}
+            self._apps = optional_apps.inventory()
+            return [[k, optional_apps.APPS[k]] for k in self._apps]
+        if action == "remove_optional":
+            reviewed, self._apps = self._apps, {}
+            return optional_apps.remove(data, reviewed)
         if action == "quick":
             return boost.run()
         if action == "quick_preview":
@@ -74,7 +139,7 @@ class Desktop:
             return self._save("one-click-sk.json", boost.last())
         if action == "home":
             return dict(snapshot=core.system_snapshot(), changes=len(core.saved_changes()),
-                        history=core.history(1), version=VERSION)
+                        history=core.history(1), version=VERSION, prefs=core._load_json(core.APP_DIR/"appearance.json", {}))
         if action == "diagnostic":
             return dict(checks=core.diagnostics(), usage=memory_rows())
         if action in ("profiles", "tweaks"):
@@ -169,7 +234,8 @@ class Desktop:
 def page():
     folder = Path(__file__).parent
     return (folder / "dashboard.html").read_text(encoding="utf-8").replace(
-        "/*APP*/", (folder / "dashboard.js").read_text(encoding="utf-8"))
+        "/*APP*/", (folder / "dashboard.js").read_text(encoding="utf-8") + "\n" +
+        (folder/"suite.js").read_text(encoding="utf-8"))
 
 
 def run(test=None):
@@ -205,14 +271,28 @@ def check_ui():
                 if window.evaluate_js("!!document.querySelector('#retry') || !body.childElementCount"):
                     return
                 if index == 3:
-                    wait("body.querySelectorAll('input[type=checkbox]').length===52")
+                    wait("body.querySelectorAll('input[type=checkbox]').length==="+str(len(core.TWEAKS)))
                 window.evaluate_js("modal.close()")
                 time.sleep(.2)
-            for key in ("quick_preview", "monitor", "journal"):
+            for key in ("quick_preview", "monitor", "journal", "maximum", "optional", "suite"):
                 window.evaluate_js(f"extra('{key}')")
                 wait("!document.querySelector('.reading') && body.childElementCount > 0")
                 if key == "quick_preview":
                     wait("document.querySelectorAll('dialog .list .row').length===12")
+                if key == "suite":
+                    wait("document.querySelectorAll('.package-row').length>300")
+                    window.evaluate_js("document.getElementById('gq').value='7zip';document.getElementById('gq').oninput()")
+                    wait("document.querySelectorAll('.package-row').length>0 && document.querySelectorAll('.package-row').length<100")
+                    window.evaluate_js("document.querySelector('.package-row input').click(); document.getElementById('gSelected').click()")
+                    wait("document.querySelectorAll('.package-row').length===1")
+                    window.evaluate_js("document.getElementById('gClear').click()")
+                    for tab in ("tools", "repair", "audit", "media", "appearance"):
+                        window.evaluate_js(f"document.querySelector('#gt_{tab}').click()")
+                        wait("document.querySelector('#gtView').childElementCount>0")
+                if key == "maximum":
+                    wait("document.querySelectorAll('.maxItems .row').length===25")
+                if key == "optional":
+                    wait("!!document.querySelector('#returnMax') && !document.querySelector('.optionalItem:checked')")
                 if key == "monitor":
                     wait("document.querySelector('#tab').options.length===4")
                 window.evaluate_js("modal.close()")

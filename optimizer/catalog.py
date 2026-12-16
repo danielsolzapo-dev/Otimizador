@@ -64,3 +64,7 @@ PACKS = {
 
 QUICK = ("game_mode", "transparency", "animations", "minimize", "selection",
          "folder_size", "restart", "suggestions", "tricks", "welcome", "settings_tips", "setup")
+
+# Additional visual and recording tradeoffs belong only to the opt-in performance profile.
+MAXIMUM = QUICK + ("drag", "menus", "icons", "peek", "preview_handlers", "history_capture",
+                   "capture", "tips", "badges", "flashing", "seconds", "silent", "start_ads")
