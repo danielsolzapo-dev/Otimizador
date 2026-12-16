@@ -4,7 +4,7 @@ import platform
 import sys
 from datetime import datetime
 from pathlib import Path
-from . import core
+from . import core, catalog
 from .version import VERSION
 
 EXPLORER = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
@@ -31,11 +31,17 @@ GROUPS = {"Jogos": ["game_mode", "transparency", "animations"],
           "Privacidade": ["recent", "frequent", "suggestions"],
           "Minimalista": ["task_view", "transparency", "animations", "compact"],
           "Essencial": ["extensions", "game_mode"]}
+for group, items in catalog.PACKS.items():
+    GROUPS[group] = list(items)
+    for key, (title, description, path, name, value, *build) in items.items():
+        core.TWEAKS[key] = dict(title=title, description=description, values=[(path, name, value)],
+                                minimum=build[0] if build else 10240)
+GROUPS["One Click"] = list(catalog.QUICK)
 CATEGORIES = {k: next(g for g, keys in GROUPS.items() if k in keys) for k in core.TWEAKS}
 
 
 def supported(key):
-    return core.SUPPORTED and sys.getwindowsversion().build >= (22000 if key == "compact" else 10240)
+    return core.SUPPORTED and sys.getwindowsversion().build >= core.TWEAKS[key].get("minimum", 22000 if key == "compact" else 10240)
 
 
 def read_profile(path):

@@ -24,7 +24,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_review(self):
         self.app.navigate("Perfis")
-        self.assertEqual(len(self.app.review_tree.get_children()), 12)
+        self.assertEqual(len(self.app.review_tree.get_children()), 52)
 
     def test_readouts(self):
         self.app.navigate("Comparar")

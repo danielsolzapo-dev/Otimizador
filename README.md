@@ -1,16 +1,22 @@
 # SK Optimizer
 
-Otimizador nativo para Windows, independente do SK Rejoin. A versão inicial oferece diagnóstico local, ajustes reversíveis por usuário, inspeção da inicialização e prévia de arquivos temporários antigos.
+Aplicativo Windows com painel HTML integrado, 52 preferências, diagnóstico, monitor de recursos e recuperação por usuário.
+
+**[Baixar a versão atual](https://github.com/danielsolzapo-dev/Otimizador/releases/latest)** · [30 recursos da v0.3.0](docs/RELEASE-0.3.0.md) · [Catálogo de ajustes](docs/CATALOGO.md)
+
+**Otimizar • One Click** aplica de imediato até 12 preferências de jogos, interface e sugestões. Clique em **Ver 12 ajustes** para consultar o impacto primeiro ou desfazer o lote mais recente. Ajustes opcionais ficam em **Perfis**. O aplicativo não mede ganhos de FPS. Confira o resultado no seu computador após novo login.
 
 ## Requisitos
 
 - Windows 10 ou 11
-- Python 3.11 ou mais recente, com Tcl/Tk
+- Microsoft Edge WebView2 Runtime para o painel HTML
+- Para desenvolver, Python 3.14 x64 com Tcl/Tk
 - Não precisa ser executado como administrador
 
 ## Executar
 
 ```powershell
+python -m pip install -r requirements-build.txt
 python main.py
 ```
 
@@ -68,3 +74,9 @@ python -m unittest discover -s tests -v
 ```
 
 O executável aceita os mesmos argumentos. O backup é local por usuário e não substitui um ponto de restauração completo.
+
+## Interface integrada 0.2.1
+
+A janela principal reproduz o painel HTML em WebView2 com os recursos incorporados no executável. As medições vêm do Windows, com atualização em intervalos de oito segundos enquanto o painel está visível. Os gráficos acumulam até 14 leituras desde a abertura. O diagnóstico agrupa a memória residente por nome de processo. Os totais podem incluir páginas compartilhadas.
+
+Para desenvolvimento, instale as dependências de requirements-build.txt e use Python 3.14 x64 com Microsoft Edge WebView2 Runtime no Windows. Se a inicialização do WebView2 falhar, a interface clássica continua disponível como alternativa. O comando `SKOptimizer-v0.3.0-windows-x64.exe --check-ui` verifica o painel e abre as nove ferramentas em uma janela oculta, sem aplicar ajustes. O código de saída zero indica sucesso.

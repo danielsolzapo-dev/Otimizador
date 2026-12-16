@@ -177,3 +177,83 @@ class OptimizerTests(unittest.TestCase):
 
     def test_version(self):
         self.assertGreater(updater._version_tuple("v0.2.0"), updater._version_tuple("v0.1.2"))
+
+    def test_new_catalog(self):
+        from optimizer import catalog
+        extra = [k for pack in catalog.PACKS.values() for k in pack]
+        self.assertEqual(len(set(extra)), 40)
+        self.assertEqual(len(core.TWEAKS), 52)
+        self.assertEqual(len(set(catalog.QUICK)), 12)
+        self.assertEqual(len({tuple(core.TWEAKS[k]["values"][0][:2]) for k in extra}), 40)
+
+    def test_click_roundtrip(self):
+        from optimizer import boost
+        core.apply_tweak("extensions")
+        previous = self.values.copy()
+        report = boost.run()
+        self.assertEqual(len(report["items"]), 12)
+        self.assertTrue(all(i["state"] == "Aplicado" for i in report["items"]))
+        self.assertTrue(boost.latest_batch())
+        self.assertEqual(len(boost.undo()), 12)
+        self.assertEqual(self.values, previous)
+        self.assertIsNone(boost.latest_batch())
+
+    def test_click_repeat(self):
+        from optimizer import boost
+        boost.run()
+        batch = boost.latest_batch()
+        self.assertFalse(any(i["state"] == "Aplicado" for i in boost.run()["items"]))
+        self.assertEqual(batch, boost.latest_batch())
+        boost.undo()
+        self.assertFalse(self.values)
+
+    def test_click_preserve_manual(self):
+        from optimizer import boost
+        core.apply_tweak("game_mode")
+        baseline = self.values.copy()
+        boost.run()
+        boost.undo()
+        self.assertEqual(self.values, baseline)
+        self.assertEqual(len(core.saved_changes()), 1)
+
+    def test_click_preserve_external(self):
+        from optimizer import boost
+        boost.run()
+        self.values[studio.EXPLORER, "TaskbarAnimations"] = 1
+        self.assertTrue(any("Preservado" in item for item in boost.undo()))
+        self.assertEqual(self.values[studio.EXPLORER, "TaskbarAnimations"], 1)
+        self.assertEqual(len(core.saved_changes()), 1)
+
+    def test_click_rollback(self):
+        from optimizer import boost
+        old = winreg.SetValueEx
+        def write(h, name, *args):
+            if name == "EnableTransparency":
+                raise PermissionError("simulado")
+            return old(h, name, *args)
+        with patch.object(winreg, "SetValueEx", write):
+            report = boost.run()
+        self.assertTrue(report["status"].startswith("Falha"))
+        self.assertFalse(self.values)
+        self.assertFalse(core.saved_changes())
+
+    def test_click_fails_closed(self):
+        from optimizer import boost
+        with patch.object(core, "_save_json", side_effect=OSError("sem espaço")):
+            with self.assertRaises(OSError):
+                boost.run()
+        self.assertFalse(self.values)
+
+    def test_preview_is_read_only(self):
+        from optimizer import boost
+        self.assertEqual(len(boost.preview()["items"]), 12)
+        self.assertFalse(self.values)
+        self.assertFalse(core.STATE_PATH.exists())
+
+    def test_original_string(self):
+        from optimizer import catalog
+        self.values[catalog.DESK, "MenuShowDelay"] = "470"
+        core.apply_tweak("menus")
+        self.assertEqual(self.values[catalog.DESK, "MenuShowDelay"], "150")
+        core.restore_tweak("menus")
+        self.assertEqual(self.values[catalog.DESK, "MenuShowDelay"], "470")

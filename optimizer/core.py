@@ -66,7 +66,7 @@ def _state() -> dict:
     try:
         state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
         if not isinstance(state, dict) or any(not isinstance(state.get(k, {}), dict)
-                                              for k in ("registry", "power", "startup_disabled")):
+                                              for k in ("registry", "power", "startup_disabled", "batches")):
             raise ValueError
         return state
     except (OSError, ValueError) as error:
@@ -254,7 +254,7 @@ def tweak_status() -> dict:
     return result
 
 
-def apply_tweak(key: str) -> str:
+def apply_tweak(key: str, *, batch=None) -> str:
     _ensure_windows()
     import winreg
 
@@ -277,10 +277,12 @@ def apply_tweak(key: str) -> str:
     # Persist the recovery values before touching the Registry. If a later write
     # fails midway, the user can still use the restore page to roll back.
     registry[key] = original
+    if batch:
+        state.setdefault("batches", {})[key] = batch
     _save_json(STATE_PATH, state)
     for subkey, value_name, target in tweak["values"]:
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, subkey, 0, winreg.KEY_SET_VALUE) as handle:
-            winreg.SetValueEx(handle, value_name, 0, winreg.REG_DWORD, target)
+            winreg.SetValueEx(handle, value_name, 0, winreg.REG_SZ if isinstance(target, str) else winreg.REG_DWORD, target)
     title = tweak["title"]
     _record(title, "Aplicado", "Preferências deste usuário atualizadas.")
     return f"{title} foi aplicado para este usuário."
@@ -306,6 +308,7 @@ def restore_tweak(key: str) -> str:
                     pass
         restored.append(item["name"])
     del state["registry"][key]
+    state.get("batches", {}).pop(key, None)
     if not state["registry"]:
         state.pop("registry", None)
     _save_json(STATE_PATH, state)

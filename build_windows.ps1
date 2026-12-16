@@ -8,6 +8,12 @@ python -m PyInstaller `
     --clean `
     --onefile `
     --windowed `
+    --add-data "optimizer/dashboard.html;optimizer" `
+    --add-data "optimizer/dashboard.js;optimizer" `
+    --collect-all webview `
+    --collect-all pythonnet `
+    --collect-all clr_loader `
+    --hidden-import clr `
     --name SKOptimizer `
     --distpath (Join-Path $root "dist") `
     (Join-Path $root "main.py")
