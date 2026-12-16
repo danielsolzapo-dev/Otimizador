@@ -12,6 +12,7 @@ python -m PyInstaller `
     --distpath (Join-Path $root "dist") `
     (Join-Path $root "main.py")
 
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller falhou." }
 Write-Host "Executável criado em: $(Join-Path $root 'dist\SKOptimizer.exe')"
 
 $versionSource = Get-Content (Join-Path $root "optimizer\version.py") -Raw

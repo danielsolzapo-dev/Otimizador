@@ -61,7 +61,16 @@ def _save_json(path: Path, value) -> None:
 
 
 def _state() -> dict:
-    return _load_json(STATE_PATH, {})
+    if not STATE_PATH.exists():
+        return {}
+    try:
+        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or any(not isinstance(state.get(k, {}), dict)
+                                              for k in ("registry", "power", "startup_disabled")):
+            raise ValueError
+        return state
+    except (OSError, ValueError) as error:
+        raise RuntimeError("Backup ilegível. Preserve state.json e recupere uma cópia válida antes de alterar ajustes.") from error
 
 
 def _record(title: str, action: str, result: str) -> None:
@@ -165,6 +174,7 @@ def system_snapshot() -> dict:
     disk = shutil.disk_usage(drive)
     plans, active = power_plans()
     current = next((item["name"] for item in plans if item["guid"] == active), "Não identificado")
+    ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
     uptime_seconds = int(ctypes.windll.kernel32.GetTickCount64() / 1000)
     return {
         "os": _windows_name(),
@@ -465,31 +475,35 @@ def restore_startup_entry(entry_id: str) -> str:
     return f"{name} foi reativado na inicialização."
 
 
-def scan_temp_files(min_age_days: int = 7) -> list[dict]:
+def scan_temp_files(min_age_days: int = 7, cancel=None) -> list[dict]:
     _ensure_windows()
     root = Path(os.environ.get("TEMP", "")).resolve()
     if not root.is_dir() or not os.environ.get("TEMP"):
         return []
-    cutoff = time.time() - max(1, min_age_days) * DAY_SECONDS
+    cutoff = time.time() - max(7, min_age_days) * DAY_SECONDS
     found = []
     for directory, subdirs, files in os.walk(root, followlinks=False):
+        if cancel is not None and cancel.is_set():
+            return []
         base = Path(directory)
-        subdirs[:] = [name for name in subdirs if not (base / name).is_symlink()]
+        subdirs[:] = [name for name in subdirs if not (base / name).is_symlink() and not getattr(base / name, "is_junction", lambda: False)()]
         for filename in files:
+            if cancel is not None and cancel.is_set():
+                return []
             candidate = base / filename
             try:
                 if candidate.is_symlink() or not candidate.is_file():
                     continue
                 stat = candidate.stat(follow_symlinks=False)
                 if stat.st_mtime < cutoff:
-                    found.append({"path": str(candidate), "size": stat.st_size,
+                    found.append({"path": str(candidate), "size": stat.st_size, "mtime": stat.st_mtime_ns, "inode": stat.st_ino,
                                   "modified": datetime.fromtimestamp(stat.st_mtime).astimezone().strftime("%d/%m/%Y %H:%M")})
             except OSError:
                 continue
     return sorted(found, key=lambda item: item["size"], reverse=True)[:2000]
 
 
-def clean_temp_files(paths: list[str]) -> tuple[int, int, list[str]]:
+def clean_temp_files(paths: list[dict], min_age_days: int = 7) -> tuple[int, int, list[str]]:
     _ensure_windows()
     root = Path(os.environ.get("TEMP", "")).resolve()
     if not root.is_dir() or not os.environ.get("TEMP"):
@@ -498,7 +512,7 @@ def clean_temp_files(paths: list[str]) -> tuple[int, int, list[str]]:
     freed = 0
     failures = []
     for raw in paths:
-        candidate = Path(raw)
+        candidate = Path(raw["path"])
         try:
             resolved_parent = candidate.parent.resolve(strict=True)
             resolved = resolved_parent / candidate.name
@@ -508,10 +522,14 @@ def clean_temp_files(paths: list[str]) -> tuple[int, int, list[str]]:
             if candidate.is_symlink() or not candidate.is_file():
                 failures.append(f"Arquivo indisponível: {candidate.name}")
                 continue
-            if candidate.stat().st_mtime >= time.time() - 7 * DAY_SECONDS:
+            stat = candidate.stat(follow_symlinks=False)
+            if (stat.st_mtime_ns, stat.st_size, stat.st_ino) != (raw["mtime"], raw["size"], raw["inode"]):
+                failures.append(f"Arquivo alterado após a prévia: {candidate.name}")
+                continue
+            if stat.st_mtime >= time.time() - max(7, min_age_days) * DAY_SECONDS:
                 failures.append(f"Arquivo recente ignorado: {candidate.name}")
                 continue
-            size = candidate.stat().st_size
+            size = stat.st_size
             candidate.unlink()
             removed += 1
             freed += size

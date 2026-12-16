@@ -1,0 +1,42 @@
+name: Publicar SK Optimizer 0.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['docs/RELEASE-0.2.0.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Testar e compilar
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE) { throw "Dependências" }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE) { throw "Testes" }
+          .\build_windows.ps1
+          $exe = 'dist/SKOptimizer-v0.2.0-windows-x64.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--report','check.json' -PassThru -Wait -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Erro de diagnóstico" }
+          $data = Get-Content check.json -Raw | ConvertFrom-Json
+          if ($data.'SK Optimizer' -ne '0.2.0' -or $data.'preferências'.PSObject.Properties.Name.Count -ne 12) { throw "Diagnóstico inválido" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $exe -Leaf)" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - name: Publicar versão testada
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.0 dist/SKOptimizer-v0.2.0-windows-x64.exe dist/SHA256SUMS.txt --target "$env:GITHUB_SHA" --title "SK Optimizer v0.2.0" --notes-file docs/RELEASE-0.2.0.md

@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
-from . import core, updater
+from . import core, updater, panels, studio
 from .version import VERSION
 
 BG = "#0b1020"
@@ -167,13 +167,14 @@ class OptimizerApp:
         brand_text.pack(side="left", fill="x")
         tk.Label(brand_text, text="SK Optimizer", bg=SIDE, fg=TEXT,
                  font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        tk.Label(brand_text, text="Windows 10 / 11", bg=SIDE, fg=MUTED,
+        tk.Label(brand_text, text=f"v{VERSION} · Windows", bg=SIDE, fg=MUTED,
                  font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 0))
 
-        tk.Label(self.sidebar, text="WORKSPACE", bg=SIDE, fg="#657797",
+        tk.Label(self.sidebar, text="FERRAMENTAS", bg=SIDE, fg="#657797",
                  font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", padx=8, pady=(0, 8))
         self.nav_buttons = {}
         for name, icon in (("Início", "⌂"), ("Diagnóstico", "◉"), ("Otimização", "✦"),
+                           ("Perfis", "≡"), ("Comparar", "↔"), ("Programas", "▤"),
                            ("Atualizações", "↻"),
                            ("Inicialização", "↗"), ("Limpeza", "⌁"), ("Restauração", "⟲")):
             button = RoundedButton(self.sidebar, f"  {icon}    {name}",
@@ -188,7 +189,7 @@ class OptimizerApp:
                                          fg=MUTED, justify="left", anchor="w",
                                          wraplength=178, font=("Segoe UI", 8))
         self.sidebar_computer.pack(fill="x", padx=8, pady=(0, 8))
-        tk.Label(bottom, text="Alterações sempre visíveis e restauráveis",
+        tk.Label(bottom, text="A exclusão de arquivos é permanente.",
                  bg=SIDE, fg="#7486a5", justify="left", anchor="w",
                  wraplength=178, font=("Segoe UI", 8)).pack(fill="x", padx=8)
 
@@ -309,9 +310,13 @@ class OptimizerApp:
             button.set_active(name == page)
         for child in self.page_area.winfo_children():
             child.destroy()
-        self.page_area.grid_rowconfigure(0, weight=1)
+        for row in range(5):
+            self.page_area.grid_rowconfigure(row, weight=int(row == 0))
         self.page_area.grid_columnconfigure(0, weight=1)
         configs = {
+            "Perfis": ("Perfis", "Carregue um conjunto ou marque uma preferência por vez. Nada muda antes da confirmação.", lambda p: panels.profiles(self, p)),
+            "Comparar": ("Antes e depois", "Medições locais • Variações pontuais não comprovam ganho de desempenho.", lambda p: panels.compare(self, p)),
+            "Programas": ("Programas instalados", "Inventário dos aplicativos registrados pelo Windows.", lambda p: panels.inventory(self, p)),
             "Início": ("Visão geral", "Resumo do seu computador e das alterações feitas pelo SK Optimizer.", self._home_page),
             "Diagnóstico": ("Diagnóstico", "Verificações locais. Esta página só consulta o estado do Windows.", self._diagnostic_page),
             "Otimização": ("Otimização", "Ajustes opcionais para este usuário, com estado anterior salvo para restauração.", self._optimization_page),
@@ -323,7 +328,14 @@ class OptimizerApp:
         title, subtitle, builder = configs[page]
         self.page_title.config(text=title)
         self.page_subtitle.config(text=subtitle)
-        builder(self.page_area)
+        try:
+            builder(self.page_area)
+        except (OSError, ValueError, RuntimeError) as exc:
+            for widget in self.page_area.winfo_children():
+                widget.destroy()
+            self._message_card(self.page_area, "Não foi possível abrir esta página", str(exc))
+            self._set_status("Verifique os dados locais e tente novamente.", RED)
+            return
         if not keep_status:
             self._set_status("Pronto")
 
@@ -578,6 +590,9 @@ class OptimizerApp:
             self._button(buttons, "Aplicar", lambda k=key: self._apply_tweak(k), primary=True).pack(side="left")
 
     def _apply_tweak(self, key):
+        if not messagebox.askyesno("Confirmar preferência", core.TWEAKS[key]["description"] +
+                                    "\n\nSalvar o estado anterior e aplicar agora?", default="no"):
+            return
         self._run_task(lambda: core.apply_tweak(key), self._after_tweak, message="Salvando o estado e aplicando…")
 
     def _restore_tweak(self, key):
@@ -591,6 +606,12 @@ class OptimizerApp:
         guid = self.plan_by_label.get(self.plan_value.get())
         if not guid:
             self._set_status("Selecione um plano de energia.", YELLOW)
+            return
+        if self.snapshot and guid == self.snapshot["active_plan_guid"]:
+            self._set_status("Esse plano já está ativo.", YELLOW)
+            return
+        previous = self.snapshot["active_plan_name"] if self.snapshot else "Atual"
+        if not messagebox.askyesno("Trocar plano de energia", f"{previous} → {self.plan_value.get()}\n\nO plano anterior será salvo.", default="no"):
             return
         self._run_task(lambda: core.set_power_plan(guid), self._after_tweak,
                        message="Salvando o plano atual…")
@@ -622,10 +643,18 @@ class OptimizerApp:
         scroll.grid(row=1, column=1, sticky="ns")
         self.startup_table = table
         self.startup_rows = {}
+        self.startup_source = []
+        self.startup_query = tk.StringVar()
+        self.startup_filter = tk.StringVar(value="Todos")
         actions = tk.Frame(card, bg=SURFACE)
         actions.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         self._button(actions, "Desativar selecionado", self._disable_startup, primary=True).pack(side="left")
         self._button(actions, "Reativar selecionado", self._restore_startup).pack(side="left", padx=(8, 0))
+        ttk.Entry(actions, textvariable=self.startup_query, width=17).pack(side="left", padx=8)
+        ttk.Combobox(actions, textvariable=self.startup_filter, width=14, state="readonly",
+                     values=["Todos", "Editáveis", "Somente leitura", "Desativados"]).pack(side="left")
+        for var in (self.startup_query, self.startup_filter):
+            var.trace_add("write", lambda *_: self._render_startup(self.startup_source))
         self._load_startup()
 
     def _load_startup(self):
@@ -635,6 +664,13 @@ class OptimizerApp:
     def _render_startup(self, entries):
         if not hasattr(self, "startup_table") or not self.startup_table.winfo_exists():
             return
+        self.startup_source = entries
+        mode = self.startup_filter.get()
+        query = self.startup_query.get().casefold()
+        entries = [e for e in entries if query in (e["name"] + " " + e["command"]).casefold()
+                   and (mode == "Todos" or (mode == "Editáveis" and e.get("manageable"))
+                        or (mode == "Somente leitura" and not e.get("manageable"))
+                        or (mode == "Desativados" and not e.get("enabled", True)))]
         self.startup_table.delete(*self.startup_table.get_children())
         self.startup_rows = {}
         for index, entry in enumerate(entries):
@@ -643,7 +679,7 @@ class OptimizerApp:
             state = "Ativado" if entry.get("enabled", True) else "Desativado"
             self.startup_table.insert("", "end", iid=iid,
                                       values=(entry["name"], entry["scope"], state, entry["command"]))
-        self._set_status(f"{len(entries)} entradas · itens pessoais podem ser restaurados", GREEN)
+        self._set_status(f"{len(entries)} de {len(self.startup_source)} entradas · busque pelo nome ou comando", GREEN)
 
     def _selected_startup_entry(self):
         if not hasattr(self, "startup_table") or not self.startup_table.winfo_exists():
@@ -705,13 +741,31 @@ class OptimizerApp:
         top.grid_columnconfigure(0, weight=1)
         title = tk.Frame(top, bg=SURFACE)
         title.grid(row=0, column=0, sticky="ew")
-        self._section_title(title, "Temporários do usuário", "Arquivos com mais de 7 dias · pastas e links simbólicos ficam preservados.")
+        self._section_title(title, "Temporários do usuário", "Prévia limitada aos 2.000 maiores arquivos elegíveis.")
         buttons = tk.Frame(top, bg=SURFACE)
         buttons.grid(row=0, column=1, sticky="ne", padx=(12, 0))
         self._button(buttons, "Analisar", self._scan_temp, compact=True).pack(side="left", padx=(0, 7))
         self.clean_button = self._button(buttons, "Excluir selecionados", self._clean_selected,
                                          primary=True, compact=True)
         self.clean_button.pack(side="left")
+        filters = tk.Frame(card, bg=SURFACE)
+        filters.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        self.temp_age = tk.StringVar(value="7")
+        self.temp_type = tk.StringVar(value="Todos")
+        self.temp_query = tk.StringVar()
+        self.temp_source = []
+        self.scan_cancel = threading.Event()
+        tk.Label(filters, text="Mais de", bg=SURFACE, fg=MUTED).pack(side="left")
+        age = ttk.Combobox(filters, textvariable=self.temp_age, values=["7","14","30","60","90"], state="readonly", width=4)
+        age.pack(side="left", padx=5)
+        tk.Label(filters, text="dias   •   Filtrar", bg=SURFACE, fg=MUTED).pack(side="left")
+        ttk.Entry(filters, textvariable=self.temp_query, width=17).pack(side="left", padx=6)
+        ttk.Combobox(filters, textvariable=self.temp_type, state="readonly", width=13,
+                     values=["Todos", "Temporários", "Logs", "Despejos", "Caches", "Cópias", "Outros"]).pack(side="left")
+        self._button(filters, "Cancelar análise", self.scan_cancel.set, compact=True).pack(side="right")
+        for var in (self.temp_query, self.temp_type):
+            var.trace_add("write", lambda *_: self._render_temp(self.temp_source))
+        age.bind("<<ComboboxSelected>>", lambda _: self._render_temp([]))
         self.cleanup_summary = tk.Label(card, text="Faça uma análise para ver o que pode ser removido.",
                                         bg=SURFACE, fg=MUTED, font=("Segoe UI", 8), anchor="w")
         self.cleanup_summary.grid(row=1, column=0, sticky="ew", pady=(0, 9))
@@ -728,12 +782,27 @@ class OptimizerApp:
         self.cleanup_rows = []
 
     def _scan_temp(self):
-        self._run_task(core.scan_temp_files, self._render_temp,
+        if self.busy:
+            return
+        cancel = self.scan_cancel
+        cancel.clear()
+        days = int(self.temp_age.get())
+        def done(items):
+            if not self.cleanup_table.winfo_exists() or cancel is not self.scan_cancel:
+                return
+            if cancel.is_set() or str(days) != self.temp_age.get():
+                self._set_status("Análise cancelada ou período alterado. Analise novamente.", YELLOW)
+                return
+            self._render_temp(items)
+        self._run_task(lambda: core.scan_temp_files(days, cancel), done,
                        message="Analisando arquivos temporários antigos…")
 
     def _render_temp(self, items):
         if not hasattr(self, "cleanup_table") or not self.cleanup_table.winfo_exists():
             return
+        self.temp_source = items
+        items = [i for i in items if self.temp_query.get().casefold() in i["path"].casefold()
+                 and self.temp_type.get() in ("Todos", studio.temp_group(i["path"]))]
         self.cleanup_rows = items
         self.cleanup_table.delete(*self.cleanup_table.get_children())
         total = 0
@@ -742,6 +811,11 @@ class OptimizerApp:
             self.cleanup_table.insert("", "end", iid=str(index), values=(item["path"],
                                         core.format_bytes(item["size"]), item["modified"]))
         self.cleanup_summary.config(text=f"{len(items)} arquivos · até {core.format_bytes(total)} · selecione o que deseja revisar")
+        def summary(_event):
+            selected = self.cleanup_table.selection()
+            size = sum(self.cleanup_rows[int(i)]["size"] for i in selected)
+            self.cleanup_summary.config(text=f"{len(items)} visíveis · {core.format_bytes(total)}   /   {len(selected)} selecionados · {core.format_bytes(size)}")
+        self.cleanup_table.bind("<<TreeviewSelect>>", summary)
         self._set_status("Prévia concluída; nenhum arquivo foi excluído.", GREEN)
 
     def _clean_selected(self):
@@ -763,22 +837,33 @@ class OptimizerApp:
 
         def done(result):
             removed, freed, failures = result
-            self._set_status(f"{removed} arquivos removidos · {core.format_bytes(freed)} liberados", GREEN)
+            messagebox.showinfo("Limpeza concluída", f"{removed} arquivos removidos · {core.format_bytes(freed)} em arquivos", parent=self.root)
             if failures:
                 messagebox.showwarning("Alguns arquivos foram ignorados", "\n".join(failures[:8]), parent=self.root)
-            self._scan_temp()
+            if self.active_page == "Limpeza":
+                self._scan_temp()
 
-        paths = [item["path"] for item in selected]
-        self._run_task(lambda: core.clean_temp_files(paths), done,
+        days = int(self.temp_age.get())
+        self._run_task(lambda: core.clean_temp_files(selected, days), done,
                        message="Excluindo os arquivos selecionados…")
 
     def _restore_page(self, parent):
+        parent.grid_rowconfigure(0, weight=0)
         intro = self._card(parent)
         intro.grid(row=0, column=0, sticky="ew")
         self._section_title(intro, "Alterações salvas", "O app mantém cópias locais dos valores anteriores para cada ajuste aplicado.")
         self._button(intro, "Restaurar tudo", self._restore_everything).pack(anchor="e", pady=(10, 0))
-        self.restore_list = tk.Frame(parent, bg=BG)
-        self.restore_list.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
+        holder = tk.Frame(parent, bg=BG)
+        holder.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
+        canvas = tk.Canvas(holder, bg=BG, highlightthickness=0)
+        scroll = ttk.Scrollbar(holder, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        canvas.pack(fill="both", expand=True)
+        self.restore_list = tk.Frame(canvas, bg=BG)
+        slot = canvas.create_window((0, 0), window=self.restore_list, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(slot, width=e.width))
+        self.restore_list.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         parent.grid_rowconfigure(1, weight=1)
         self._render_restore_list()
 
@@ -809,13 +894,15 @@ class OptimizerApp:
         if not changes:
             self._set_status("Nada para restaurar.")
             return
-        if not messagebox.askyesno("Restaurar ajustes", f"Restaurar {len(changes)} ajuste(s) para o estado salvo anteriormente?", parent=self.root):
+        if not messagebox.askyesno("Restaurar ajustes", f"Restaurar {len(changes)} ajuste(s) para o estado salvo anteriormente?\n\nArquivos excluídos não são recuperados.", parent=self.root):
             return
 
         def done(results):
             self._render_restore_list()
             failed = any(result.startswith("Falha em ") for result in results)
-            self._set_status("Restauração parcial. " + " · ".join(results), YELLOW if failed else GREEN)
+            self._set_status("Restauração parcial." if failed else "Restauração concluída.", YELLOW if failed else GREEN)
+            messagebox.showinfo("Resultado da restauração", "\n".join(results), parent=self.root)
+            self.refresh_dashboard()
 
         self._run_task(core.restore_all, done, message="Restaurando ajustes…")
 
